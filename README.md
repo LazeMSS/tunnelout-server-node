@@ -1,3 +1,7 @@
+> **This repository is archived.** It is the original node.js version of tunnelOut. tunnelOut continues as a
+> Go rewrite at **https://github.com/LazeMSS/tunnelout-server**, a drop-in replacement with the same
+> options, clients file, API and dashboard.
+
 # localtunnel-server
 **NOTE** This is my WIP on an improved version of tunnel-server based on: https://github.com/cloudatlasid/tunnel-server/ 
 This version includes the following improvements:
