@@ -70,7 +70,8 @@ export default function (opt) {
     setInterval(() => {
         const now = Date.now();
         for (const ip in loginAttempts) {
-            if (loginAttempts[ip].releaseTime < now && loginAttempts[ip].releaseTime !== 0) {
+            // Remove if block is expired OR if the entry is stale (older than 10 mins)
+            if ((loginAttempts[ip].releaseTime < now && loginAttempts[ip].releaseTime !== 0) || (now - loginAttempts[ip].lastSeen > 600000)) {
                 delete loginAttempts[ip];
             }
         }
@@ -167,6 +168,7 @@ export default function (opt) {
 
         let clientHost = await getClientHostnameFromClientsList(clientHKey);
         if (clientHost == null) {
+            console.log('checkClientHeaderLogin: client "%s" not found/failed. Client IP: %s, public server: %s', clientHKey, ctx.request.ip, publicServer);
             debug('checkClientHeaderLogin: client "%s" not found/failed. Client IP: %s, public server: %s', clientHKey, ctx.request.ip, publicServer);
             return publicServer;
         }
@@ -865,7 +867,7 @@ export default function (opt) {
         if (!(await checkClientHeaderLogin(ctx))) {
             const ip = ctx.request.ip;
             if (!loginAttempts[ip]) {
-                loginAttempts[ip] = { count: 0, releaseTime: 0 };
+                loginAttempts[ip] = { count: 0, releaseTime: 0, lastSeen: Date.now() };
             }
             loginAttempts[ip].count++;
             if (loginAttempts[ip].count > 5) {
@@ -1142,10 +1144,13 @@ export default function (opt) {
                     const last = segments.pop() || segments.pop();
                     const filename = dashFolder + path.basename(last);
                     // Async stream for auth image
-                    if (fs.existsSync(filename)) { 
+                    try {
+                        await fsPromises.access(filename, fs.constants.R_OK);
                         res.setHeader('content-type', 'image/png');
                         fs.createReadStream(filename).pipe(res);
                         return;
+                    } catch (e) {
+                        // File not found or not readable, fall through to 401
                     }
                 }
                 debug('Client(%s) request: auth missing! for %s', clientIPadr, req.url);
