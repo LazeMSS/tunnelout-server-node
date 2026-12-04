@@ -70,8 +70,13 @@ export default function (opt) {
     setInterval(() => {
         const now = Date.now();
         for (const ip in loginAttempts) {
-            // Remove if block is expired OR if the entry is stale (older than 10 mins)
-            if ((loginAttempts[ip].releaseTime < now && loginAttempts[ip].releaseTime !== 0) || (now - loginAttempts[ip].lastSeen > 600000)) {
+            const entry = loginAttempts[ip];
+            // Never remove an active block
+            if (entry.releaseTime > now) {
+                continue;
+            }
+            // Remove if block is expired OR if the entry is stale (no failed attempts for 10 mins)
+            if (entry.releaseTime !== 0 || now - entry.lastSeen > 600000) {
                 delete loginAttempts[ip];
             }
         }
@@ -168,8 +173,10 @@ export default function (opt) {
 
         let clientHost = await getClientHostnameFromClientsList(clientHKey);
         if (clientHost == null) {
-            console.log('checkClientHeaderLogin: client "%s" not found/failed. Client IP: %s, public server: %s', clientHKey, ctx.request.ip, publicServer);
-            debug('checkClientHeaderLogin: client "%s" not found/failed. Client IP: %s, public server: %s', clientHKey, ctx.request.ip, publicServer);
+            // Only log the first chars of the key - it could be a mistyped real key
+            const maskedKey = String(clientHKey).substring(0, 4) + '...';
+            console.log('checkClientHeaderLogin: client "%s" not found/failed. Client IP: %s, public server: %s', maskedKey, ctx.request.ip, publicServer);
+            debug('checkClientHeaderLogin: client "%s" not found/failed. Client IP: %s, public server: %s', maskedKey, ctx.request.ip, publicServer);
             return publicServer;
         }
 
@@ -870,6 +877,7 @@ export default function (opt) {
                 loginAttempts[ip] = { count: 0, releaseTime: 0, lastSeen: Date.now() };
             }
             loginAttempts[ip].count++;
+            loginAttempts[ip].lastSeen = Date.now();
             if (loginAttempts[ip].count > 5) {
                 loginAttempts[ip].releaseTime = Date.now() + 1000 * 60 * 5;
             }
