@@ -60,4 +60,4 @@ done
 
 # 4. Start the server
 echo "🚀 Starting TunnelOut Server as $USER..."
-node -r esm bin/server "$@"
+exec ./tunnelout-server "$@"

@@ -1,7 +1,8 @@
-node_modules/
-.idea	
 .env.local
-package-lock.json
 .clients.local.json
 .clients.local-adv.json
 dashboard/userfields.json
+.idea
+/tunnelout-server
+/tunnelout-server.exe
+/dist/

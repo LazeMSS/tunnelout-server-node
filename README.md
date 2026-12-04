@@ -1,145 +1,60 @@
-# localtunnel-server
-**NOTE** This is my WIP on an improved version of tunnel-server based on: https://github.com/cloudatlasid/tunnel-server/ 
-This version includes the following improvements:
-- Support for basic auth on the tunnel/client site
-- Dashboard view for admins and users
-- Basic auth and header auth for apis
-- A users.json file making it possible to control who is allowed to connect to the server
+# tunnelout-server
 
-localtunnel exposes your localhost to the world for easy testing and sharing! No need to mess with DNS or deploy just to have others test out your changes.
+tunnelOut server, written in Go. It replaces the earlier node.js version and is a drop-in replacement: same
+`TO_*` environment variables, same CLI flags, same clients file, same API and dashboard, and the same
+`server: tunnelout-server/0.6` header that existing clients check.
 
-This repo is the server component. If you are just looking for the CLI localtunnel app, see (https://github.com/localtunnel/localtunnel).
+## Build
 
-## Overview ##
-
-The default localtunnel client connects to the `localtunnel.me` server. You can, however, easily set up and run your own server. In order to run your own localtunnel server you must ensure that your server can meet the following requirements:
-
-* You can set up DNS entries for your `domain.tld` and `*.domain.tld` (or `sub.domain.tld` and `*.sub.domain.tld`).
-* The server can accept incoming TCP connections for any non-root TCP port (i.e. ports over 1000).
-
-The above are important as the client will ask the server for a subdomain under a particular domain. The server will listen on any OS-assigned TCP port for client connections.
-
-#### Setup
-
-```shell
-# pick a place where the files will live
-git clone git://github.com/LazeMSS/tunnel-server.git
-cd tunnel-server
-npm install
-
-# server set to run on port 1234
-sudo ./startserver.sh --port 1234 --domain example.tld --secure --landing "https://yourwebpage.com"
+```sh
+go build -o tunnelout-server .
+# cross compile for the server
+GOOS=linux GOARCH=amd64 go build -o tunnelout-server .
 ```
 
-The localtunnel server is now running and waiting for client requests on port 1234. You will most likely want to set up a reverse proxy to listen on port 80 (or start localtunnel on port 80 directly).
+The result is a single static binary with no runtime dependencies.
 
-**NOTE** By default, localtunnel will use subdomains for clients, if you plan to host your localtunnel server itself on a subdomain you will need to use the _--domain_ option and specify the domain name behind which you are hosting localtunnel. (i.e. my-localtunnel-server.example.com)
+## Running it as a service
 
-#### Use your server from a client
+Put the `tunnelout-server` binary in the repository folder (next to `startserver.sh`). Configure it with
+`.env`, which has every option commented out with an example. `startserver.sh` checks that the cert and
+clients files can be read and then starts the binary. `tunneloutserver.service` is a systemd unit that runs
+`startserver.sh`. Adjust the path and user in it.
 
-You can now use your domain with the `--host` flag for the `lt` client.
+Upgrading from the node.js version: build the binary, put it in place, and restart the service. The `.env`
+and the clients file are used as they are. The node.js version is kept on the `legacy-node` branch and the
+`v0.6-node` tag.
 
-```shell
-lt --host http://example.tld:1234 --port 9000
-```
+## Dashboard
 
-You will be assigned a URL similar to `heavy-puma-9.example.tld:1234`.
+The `dashboard/` folder is embedded in the binary. If a `dashboard/` folder exists in the working directory
+(or next to the binary), files in it are used instead, file by file. Files missing from the local folder
+are served from the embedded copy. So you can customize, for example, only `main.css` without rebuilding.
+The startup log says which one is used.
 
-If your server is acting as a reverse proxy (i.e. nginx) and is able to listen on port 80, then you do not need the `:1234` part of the hostname for the `lt` client.
+## Configuration
 
-## Parameters
+Like the node server: `.env` / `.env.local` in the working directory, `TO_*` environment variables, or CLI
+flags (`./tunnelout-server -h`). Real environment variables win over `.env.local`, which wins over `.env`.
+`--debug` (or `DEBUG=tunnelout*`) turns on verbose logging.
 
-#### --secure
-Set this parameter to run the server as a secure server - you will need to provide the path to the certificates using the [.env file](#env-file) 
+## Differences from the node server
 
-#### --port
-Set the port that the tunnel-server will be listing for connects from the localtunnel clients(lt), this is also the port all webpages will be served on. Setting this to 443 will secure the flows. Remeber to use the same port on the lt client by specifying the port name after the webserver-address of your localtunnel server ie: https://example.com:PORTNUMBER
+- **Client IP**: tunnels always get the real client IP as the last `X-Forwarded-For` entry and in
+  `X-Real-IP`, both for normal requests and WebSocket upgrades.
+- **Tunnel basic auth also covers WebSocket upgrades**. Node let upgrades through without auth.
+- **TLS certificates are reloaded automatically** when the files change (checked at most once a minute), so
+  a Let's Encrypt renewal needs no restart.
+- **Streaming responses** (SSE, long polling) are passed through without buffering.
+- **HTTP/2** is offered to browsers on the main HTTPS port.
+- A failing tunnel request returns `502` instead of hanging.
+- The clients file keeps its key order when the dashboard saves it. Fields inside an entry are written in
+  alphabetical order.
+- The array form of the clients file (`["host1", "host2"]`) works. In node, lookups in it crashed.
+- `/api/status` reports Go runtime numbers in `enviroment` instead of node's process numbers.
 
-#### --address
-The address the localtunnel server should bind to - this is normally not something you need to change
+## Tests
 
-#### --domain
-Specify the base domain name. This is optional if hosting localtunnel from a regular example.com domain. This is required if hosting a localtunnel server from a subdomain (i.e. lt.example.dom where clients will be client-app.lt.example.come)
-
-#### --max-sockets
-Maximum number of tcp sockets each client is allowed to establish at one time (number of tunnels)
-
-#### --landing
-The landing page for redirect from root domain - if a user enters the "root" domain your running localtunnel server on.
-
-## .env file
-The .env file resides inside the same folder as localtunnel files and contains a couple of parameters that is normally "fixed". These should be edited if you need to enable the user security features and serve the content using a proper secure https connection..
-
-#### DEBUG=localtunnel*
-Just leave it :)
-
-#### SSL_KEY=/etc/letsencrypt/live/example.tld/privkey.pem
-#### SSL_CERT=/etc/letsencrypt/live/example.tld/fullchain.pem
-Where are the certificates for your domain stored - change them to the real path. In this example we are assuming letsencrypt is used.
-
-#### API_KEY=SECRETAPIKEYHERE
-If this is set then the REST APIs are "secured" by always demanding this keys is sent in the header as "x-api-key: SECRETAPIKEYHERE". This way the public API is a bit shielded from prying eyes.
-
-#### ADMIN_AUTH=user:pass
-Set the admin user and password for using the api/dashboard - if set to false its disabled
-
-#### USERSFILE=users.json
-**WIP: This requires a special version of the lt client**
-If this parameter is set then this file is used for checking if the user is allowed to connect. The fileformat is really simple at the moment it's just a simple json file and the key is looked up. Look into [users.json](./users.json) for an example file. The format of the users.json file can be in either an object with a key and value pair of userkey:hostname or just an array of userkeys.
-
-#### ALLOWUSRHOSTOVERRIDE=false
-If this flags is set to true it tells the server that the client is allowed to overwrite any hostname stored in the [users.json](./users.json) file
-
-## REST API
-
-### GET /api/tunnels/ID/status
-
-Get the status for tunnel with "ID"
-
-### DELETE /api/client/tunnels/ID
-
-Disconnect the tunnel with "ID" from the server
-
-### GET /api/status
-
-General server information.
-
-### GET /api/reloadUsers
-
-Reload all users from the USERSFILE file
-
-### POST /api/user/USERNAME
-
-Add/Update a user to the USERSFILE file
-
-### DELETE /api/user/USERNAME
-
-Delete a user from USERSFILE file
-
-
-
-### API security
-Se the [API_KEY=SECRETAPIKEYHERE](#api_keysecretapikeyhere) on how to configure this. Heres an example on how to request the API when the secret is enabled:
-```shell
-curl -i -H "x-api-key: SECRETAPIKEYHERE" https://example.tld/api/status
-```
-
-## Dashboard - WIP
-The dashboard is a small website deployed on the main host on your site plus /dashboard/, ie. https://example.tld/dashboard/
-It can also be used per client be visiting: https://example.tld/dashboard/c/CLIENTNAME
-
-## Deploy
-
-You can deploy your own localtunnel server using the prebuilt docker image.
-
-**Note** This assumes that you have a proxy in front of the server to handle the http(s) requests and forward them to the localtunnel server on port 3000. You can use our [localtunnel-nginx](https://github.com/localtunnel/nginx) to accomplish this.
-
-If you do not want ssl support for your own tunnel (not recommended), then you can just run the below with `--port 80` instead.
-
-```
-docker run -d \
-    --restart always \
-    --name localtunnel \
-    --net host \
-    defunctzombie/localtunnel-server:latest --port 3000
+```sh
+go test ./...
 ```
